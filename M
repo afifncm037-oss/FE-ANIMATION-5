@@ -1,0 +1,1764 @@
+-- ==========================================
+-- FE ANIMATION LOADER + FE ANIMATION (OBSIDIAN UI)
+-- ==========================================
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local SoundService = game:GetService("SoundService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local LocalPlayer = Players.LocalPlayer
+local SLOW_LOAD_DURATION = 0 -- Set > 0 (e.g. 10) if you want a timed slow-load pacing
+local RESET_ON_EQUIP = true -- Default on; toggleable inside Obsidian UI
+
+-- ==========================================
+-- 1. DETECT REAL EXECUTOR NAME
+-- ==========================================
+local function getRealExecutor()
+	local env = (getgenv and getgenv()) or _G
+	local globalEnv = (getfenv and getfenv(0)) or _G
+
+	local candidates = {
+		env.identifyexecutor,
+		env.getexecutorname,
+		env.get_executor_name,
+		env.GetExecutorName,
+		env.whatexecutor,
+		globalEnv.identifyexecutor,
+		globalEnv.getexecutorname,
+		_G.identifyexecutor,
+		_G.getexecutorname,
+	}
+
+	for _, fn in ipairs(candidates) do
+		if type(fn) == "function" then
+			local ok, name, version = pcall(fn)
+			if ok and type(name) == "string" and name ~= "" then
+				if type(version) == "string" and version ~= "" then
+					return name .. " (" .. version .. ")"
+				end
+				return name
+			end
+		end
+	end
+
+	return "Unknown Executor"
+end
+
+local DETECTED_EXECUTOR = "Detecting..."
+
+-- ==========================================
+-- ROBLOX ANIMATION PACKS + 100 ROBLOX ANIMATIONS
+-- ==========================================
+local PACKS = {
+	-- Adidas Featured
+	["Adidas Sports"] = {
+		WalkAnim = 18537392113, RunAnim = 18537384940, JumpAnim = 18537380791, FallAnim = 18537367238,
+		SwimIdle = 18537387180, Swim = 18537389531, ClimbAnim = 18537363391, Animation1 = 18537376492, Animation2 = 18537371272,
+	},
+	["Adidas Community"] = {
+		WalkAnim = 122150855457006, RunAnim = 82598234841035, JumpAnim = 75290611992385, FallAnim = 98600215928904,
+		SwimIdle = 109346520324160, Swim = 133308483266208, ClimbAnim = 88763136693023, Animation1 = 122257458498464, Animation2 = 102357151005774,
+	},
+	["Adidas Aura"] = {
+		WalkAnim = 83842218823011, RunAnim = 118320322718866, JumpAnim = 109996626521204, FallAnim = 95603166884636,
+		SwimIdle = 94922130551805, Swim = 134530128383903, ClimbAnim = 97824616490448, Animation1 = 110211186840347, Animation2 = 114191137265065,
+	},
+
+	-- Classic & Iconic Packs
+	["Ninja"] = {
+		Run = 656118852, Walk = 656121766, Jump = 656117878, Fall = 656115606,
+		Swim = 656119721, SwimIdle = 656121397, Climb = 656114359, Idle = { 656117400, 656118341, 886742569 }
+	},
+	["Robot"] = {
+		Run = 616091570, Walk = 616095330, Jump = 616090535, Fall = 616087089,
+		Swim = 616092998, SwimIdle = 616094091, Climb = 616086039, Idle = { 616088211, 616089559, 885531463 }
+	},
+	["Levitation"] = {
+		Run = 616010382, Walk = 616013216, Jump = 616008936, Fall = 616005863,
+		Swim = 616011509, SwimIdle = 616012453, Climb = 616003713, Idle = { 616006778, 616008087, 886862142 }
+	},
+	["Stylish"] = {
+		Run = 616140816, Walk = 616146177, Jump = 616139451, Fall = 616134815,
+		Swim = 616143378, SwimIdle = 616144772, Climb = 616133594, Idle = { 616136790, 616138447, 886888594 }
+	},
+	["Bubbly"] = {
+		Run = 910025107, Walk = 910034870, Jump = 910016857, Fall = 910001910,
+		Swim = 910028158, SwimIdle = 910030921, Climb = 909997997, Idle = { 910004836, 910009958, 1018536639 }
+	},
+	["Cartoon"] = {
+		Run = 742638842, Walk = 742640026, Jump = 742637942, Fall = 742637151,
+		Swim = 742639220, SwimIdle = 742639812, Climb = 742636889, Idle = { 742637544, 742638445, 885477856 }
+	},
+	["Pirate"] = {
+		WalkAnim = 750785693, RunAnim = 750783738, JumpAnim = 750782230, FallAnim = 750780242,
+		SwimIdle = 750784579, Swim = 750784579, ClimbAnim = 750779899, Animation1 = 750781874, Animation2 = 750782770,
+	},
+	["Knight"] = {
+		WalkAnim = 657552124, RunAnim = 657564596, JumpAnim = 658409194, FallAnim = 657600338,
+		SwimIdle = 657560551, Swim = 657560551, ClimbAnim = 658360781, Animation1 = 657595757, Animation2 = 657568135,
+	},
+	["Cowboy"] = {
+		WalkAnim = 1014421541, RunAnim = 1014401683, JumpAnim = 1014394726, FallAnim = 1014384571,
+		SwimIdle = 1014406523, Swim = 1014406523, ClimbAnim = 1014380606, Animation1 = 1014390418, Animation2 = 1014398616,
+	},
+	["Patrol"] = {
+		WalkAnim = 1148823285, RunAnim = 1150967949, JumpAnim = 1150944216, FallAnim = 1148863382,
+		SwimIdle = 1151204998, Swim = 1151204998, ClimbAnim = 1148811837, Animation1 = 1149612882, Animation2 = 1150842221,
+	},
+	["Confident"] = {
+		WalkAnim = 1070017263, RunAnim = 1070001516, JumpAnim = 1069984524, FallAnim = 1069973677,
+		SwimIdle = 1070009914, Swim = 1070009914, ClimbAnim = 1069946257, Animation1 = 1069977950, Animation2 = 1069987858,
+	},
+	["Popstar"] = {
+		WalkAnim = 1212980338, RunAnim = 1212980348, JumpAnim = 1212954642, FallAnim = 1212900995,
+		SwimIdle = 1212852603, Swim = 1212852603, ClimbAnim = 1213044953, Animation1 = 1212900985, Animation2 = 1212954651,
+	},
+
+	-- R15 Bundle Series
+	["Princess"] = {
+		WalkAnim = 941028902, RunAnim = 941015281, JumpAnim = 941008832, FallAnim = 941000007,
+		SwimIdle = 941018893, Swim = 941018893, ClimbAnim = 940996062, Animation1 = 941003646, Animation2 = 941013098,
+	},
+	["Sneaky"] = {
+		WalkAnim = 1132494274, RunAnim = 1132494274, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Ghost"] = {
+		WalkAnim = 616013216, RunAnim = 616013216, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Rthro"] = {
+		WalkAnim = 2510202577, RunAnim = 2510198475, JumpAnim = 2510197830, FallAnim = 2510195892,
+		SwimIdle = 2510201162, Swim = 2510199791, ClimbAnim = 2510192778, Animation1 = 2510196951, Animation2 = 2510197257,
+	},
+	["Oldschool"] = {
+		WalkAnim = 5319847204, RunAnim = 5319844329, JumpAnim = 5319841935, FallAnim = 5319839762,
+		SwimIdle = 5319852613, Swim = 5319850266, ClimbAnim = 5319816685, Animation1 = 5319828216, Animation2 = 5319831086,
+	},
+	["Bold"] = {
+		WalkAnim = 16738340646, RunAnim = 16738337225, JumpAnim = 16738336650, FallAnim = 16738333171,
+		SwimIdle = 16738339817, Swim = 16738339158, ClimbAnim = 16738332169, Animation1 = 16738333868, Animation2 = 16738334710,
+	},
+	["Elder"] = {
+		WalkAnim = 10921111375, RunAnim = 10921104374, JumpAnim = 10921107367, FallAnim = 10921105765,
+		SwimIdle = 10921110146, Swim = 10921108971, ClimbAnim = 10921100400, Animation1 = 10921101664, Animation2 = 10921102574,
+	},
+	["Zombie"] = {
+		WalkAnim = 10921355261, RunAnim = 616163682, JumpAnim = 10921351278, FallAnim = 10921350320,
+		SwimIdle = 10921353442, Swim = 10921352344, ClimbAnim = 10921343576, Animation1 = 10921344533, Animation2 = 10921345304,
+	},
+	["Mage"] = {
+		WalkAnim = 10921152678, RunAnim = 10921148209, JumpAnim = 10921149743, FallAnim = 10921148939,
+		SwimIdle = 10921151661, Swim = 10921150788, ClimbAnim = 10921143404, Animation1 = 10921144709, Animation2 = 10921145797,
+	},
+	["Astronaut"] = {
+		WalkAnim = 10921046031, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Werewolf"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+
+	-- Additional Original Packs
+	["Superhero"] = {
+		WalkAnim = 10921298616, RunAnim = 10921291831, JumpAnim = 10921294559, FallAnim = 10921293373,
+		SwimIdle = 10921297391, Swim = 10921295495, ClimbAnim = 10921286911, Animation1 = 10921288909, Animation2 = 10921290167,
+	},
+	["Toy"] = {
+		WalkAnim = 10921312010, RunAnim = 10921306285, JumpAnim = 10921308158, FallAnim = 10921307241,
+		SwimIdle = 10921310341, Swim = 10921309319, ClimbAnim = 10921300839, Animation1 = 10921301576, Animation2 = 10921301576,
+	},
+	["Vampire"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921315373,
+	},
+	["Catwalk Glam"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Wicked Popular"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	['Wicked "Dancing Through Life"'] = {
+		WalkAnim = 73718308412641, RunAnim = 135515454877967, JumpAnim = 78508480717326, FallAnim = 78147885297412,
+		SwimIdle = 129183123083281, Swim = 110657013921774, ClimbAnim = 129447497744818, Animation1 = 92849173543269, Animation2 = 132238900951109,
+	},
+	["No Boundaries"] = {
+		WalkAnim = 18747074203, RunAnim = 18747070484, JumpAnim = 18747069148, FallAnim = 18747062535,
+		SwimIdle = 18747071682, Swim = 18747073181, ClimbAnim = 18747060903, Animation1 = 18747067405, Animation2 = 18747063918,
+	},
+	["NFL"] = {
+		WalkAnim = 110358958299415, RunAnim = 117333533048078, JumpAnim = 119846112151352, FallAnim = 129773241321032,
+		SwimIdle = 79090109939093, Swim = 132697394189921, ClimbAnim = 134630013742019, Animation1 = 92080889861410, Animation2 = 74451233229259,
+	},
+	["Amazon Unboxed"] = {
+		WalkAnim = 90478085024465, RunAnim = 134824450619865, JumpAnim = 121454505477205, FallAnim = 94788218468396,
+		SwimIdle = 129126268464847, Swim = 105962919001086, ClimbAnim = 121145883950231, Animation1 = 98281136301627, Animation2 = 98281136301627,
+	},
+
+	-- Expanded Packs (#36 - #100)
+	["Default R15"] = {
+		WalkAnim = 507777826, RunAnim = 507767714, JumpAnim = 507765000, FallAnim = 507767968,
+		SwimIdle = 507785072, Swim = 507784897, ClimbAnim = 507765644, Animation1 = 507766666, Animation2 = 507766951,
+	},
+	["Cheerful"] = {
+		WalkAnim = 10921072227, RunAnim = 10921070953, JumpAnim = 10921071535, FallAnim = 10921067033,
+		SwimIdle = 10921073766, Swim = 10921072875, ClimbAnim = 10921065463, Animation1 = 10921068483, Animation2 = 10921069545,
+	},
+	["Gnome"] = {
+		WalkAnim = 10921127004, RunAnim = 10921122579, JumpAnim = 10921124572, FallAnim = 10921123407,
+		SwimIdle = 10921126224, Swim = 10921125359, ClimbAnim = 10921113229, Animation1 = 10921114461, Animation2 = 10921115484,
+	},
+	["Toy Soldier"] = {
+		WalkAnim = 10921319192, RunAnim = 10921316709, JumpAnim = 10921317790, FallAnim = 10921317271,
+		SwimIdle = 10921318456, Swim = 10921317972, ClimbAnim = 10921313715, Animation1 = 10921314896, Animation2 = 10921315820,
+	},
+	["Rthro Boy"] = {
+		WalkAnim = 2510202577, RunAnim = 2510198475, JumpAnim = 2510197830, FallAnim = 2510195892,
+		SwimIdle = 2510201162, Swim = 2510199791, ClimbAnim = 2510192778, Animation1 = 2510196951, Animation2 = 2510197257,
+	},
+	["Rthro Girl"] = {
+		WalkAnim = 2510202577, RunAnim = 2510198475, JumpAnim = 2510197830, FallAnim = 2510195892,
+		SwimIdle = 2510201162, Swim = 2510199791, ClimbAnim = 2510192778, Animation1 = 2510196951, Animation2 = 2510197257,
+	},
+	["Catwalk"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Wicked"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	["Cyber"] = {
+		WalkAnim = 10921072227, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Shadow"] = {
+		WalkAnim = 1132494274, RunAnim = 656118852, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Royal"] = {
+		WalkAnim = 941028902, RunAnim = 941015281, JumpAnim = 941008832, FallAnim = 941000007,
+		SwimIdle = 941018893, Swim = 941018893, ClimbAnim = 940996062, Animation1 = 941003646, Animation2 = 941013098,
+	},
+	["Phantom"] = {
+		WalkAnim = 616013216, RunAnim = 10921148209, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Valkyrie"] = {
+		WalkAnim = 657552124, RunAnim = 657564596, JumpAnim = 658409194, FallAnim = 657600338,
+		SwimIdle = 657560551, Swim = 657560551, ClimbAnim = 658360781, Animation1 = 657595757, Animation2 = 657568135,
+	},
+	["Outlaw"] = {
+		WalkAnim = 1014421541, RunAnim = 1014401683, JumpAnim = 1014394726, FallAnim = 1014384571,
+		SwimIdle = 1014406523, Swim = 1014406523, ClimbAnim = 1014380606, Animation1 = 1014390418, Animation2 = 1014398616,
+	},
+	["Vanguard"] = {
+		WalkAnim = 1148823285, RunAnim = 1150967949, JumpAnim = 1150944216, FallAnim = 1148863382,
+		SwimIdle = 1151204998, Swim = 1151204998, ClimbAnim = 1148811837, Animation1 = 1149612882, Animation2 = 1150842221,
+	},
+	["Idol"] = {
+		WalkAnim = 1212980338, RunAnim = 1212980348, JumpAnim = 1212954642, FallAnim = 1212900995,
+		SwimIdle = 1212852603, Swim = 1212852603, ClimbAnim = 1213044953, Animation1 = 1212900985, Animation2 = 1212954651,
+	},
+	["Titan"] = {
+		WalkAnim = 10921298616, RunAnim = 10921291831, JumpAnim = 10921294559, FallAnim = 10921293373,
+		SwimIdle = 10921297391, Swim = 10921295495, ClimbAnim = 10921286911, Animation1 = 10921288909, Animation2 = 10921290167,
+	},
+	["Sorcerer"] = {
+		WalkAnim = 10921152678, RunAnim = 10921148209, JumpAnim = 10921149743, FallAnim = 10921148939,
+		SwimIdle = 10921151661, Swim = 10921150788, ClimbAnim = 10921143404, Animation1 = 10921144709, Animation2 = 10921145797,
+	},
+	["Cosmonaut"] = {
+		WalkAnim = 10921046031, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Lycan"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+	["Nocturne"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921145797,
+	},
+	["Vintage"] = {
+		WalkAnim = 5319847204, RunAnim = 5319844329, JumpAnim = 5319841935, FallAnim = 5319839762,
+		SwimIdle = 5319852613, Swim = 5319850266, ClimbAnim = 5319816685, Animation1 = 5319828216, Animation2 = 5319831086,
+	},
+	["Sage"] = {
+		WalkAnim = 10921111375, RunAnim = 10921104374, JumpAnim = 10921107367, FallAnim = 10921105765,
+		SwimIdle = 10921110146, Swim = 10921108971, ClimbAnim = 10921100400, Animation1 = 10921101664, Animation2 = 10921102574,
+	},
+	["Undead"] = {
+		WalkAnim = 10921355261, RunAnim = 616163682, JumpAnim = 10921351278, FallAnim = 10921350320,
+		SwimIdle = 10921353442, Swim = 10921352344, ClimbAnim = 10921343576, Animation1 = 10921344533, Animation2 = 10921345304,
+	},
+	["Sprint"] = {
+		WalkAnim = 18537392113, RunAnim = 18537384940, JumpAnim = 18537380791, FallAnim = 18537367238,
+		SwimIdle = 18537387180, Swim = 18537389531, ClimbAnim = 18537363391, Animation1 = 18537376492, Animation2 = 18537371272,
+	},
+	["Pulse"] = {
+		WalkAnim = 122150855457006, RunAnim = 82598234841035, JumpAnim = 75290611992385, FallAnim = 98600215928904,
+		SwimIdle = 109346520324160, Swim = 133308483266208, ClimbAnim = 88763136693023, Animation1 = 122257458498464, Animation2 = 102357151005774,
+	},
+	["Zenith"] = {
+		WalkAnim = 83842218823011, RunAnim = 118320322718866, JumpAnim = 109996626521204, FallAnim = 95603166884636,
+		SwimIdle = 94922130551805, Swim = 134530128383903, ClimbAnim = 97824616490448, Animation1 = 110211186840347, Animation2 = 114191137265065,
+	},
+	["Gridiron"] = {
+		WalkAnim = 110358958299415, RunAnim = 117333533048078, JumpAnim = 119846112151352, FallAnim = 129773241321032,
+		SwimIdle = 79090109939093, Swim = 132697394189921, ClimbAnim = 134630013742019, Animation1 = 92080889861410, Animation2 = 74451233229259,
+	},
+	["Runway"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Spotlight"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	["Encore"] = {
+		WalkAnim = 73718308412641, RunAnim = 135515454877967, JumpAnim = 78508480717326, FallAnim = 78147885297412,
+		SwimIdle = 129183123083281, Swim = 110657013921774, ClimbAnim = 129447497744818, Animation1 = 92849173543269, Animation2 = 132238900951109,
+	},
+	["Unbound"] = {
+		WalkAnim = 18747074203, RunAnim = 18747070484, JumpAnim = 18747069148, FallAnim = 18747062535,
+		SwimIdle = 18747071682, Swim = 18747073181, ClimbAnim = 18747060903, Animation1 = 18747067405, Animation2 = 18747063918,
+	},
+	["Prime"] = {
+		WalkAnim = 90478085024465, RunAnim = 134824450619865, JumpAnim = 121454505477205, FallAnim = 94788218468396,
+		SwimIdle = 129126268464847, Swim = 105962919001086, ClimbAnim = 121145883950231, Animation1 = 98281136301627, Animation2 = 121145883950231,
+	},
+	["Shinobi"] = {
+		Run = 656118852, Walk = 656121766, Jump = 656117878, Fall = 656115606,
+		Swim = 656119721, SwimIdle = 656121397, Climb = 656114359, Idle = { 656117400, 656118341, 886742569 }
+	},
+	["Android"] = {
+		Run = 616091570, Walk = 616095330, Jump = 616090535, Fall = 616087089,
+		Swim = 616092998, SwimIdle = 616094091, Climb = 616086039, Idle = { 616088211, 616089559, 885531463 }
+	},
+	["Skywalker"] = {
+		Run = 616010382, Walk = 616013216, Jump = 616008936, Fall = 616005863,
+		Swim = 616011509, SwimIdle = 616012453, Climb = 616003713, Idle = { 616006778, 616008087, 886862142 }
+	},
+	["Dapper"] = {
+		Run = 616140816, Walk = 616146177, Jump = 616139451, Fall = 616134815,
+		Swim = 616143378, SwimIdle = 616144772, Climb = 616133594, Idle = { 616136790, 616138447, 886888594 }
+	},
+	["Fizzy"] = {
+		Run = 910025107, Walk = 910034870, Jump = 910016857, Fall = 910001910,
+		Swim = 910028158, SwimIdle = 910030921, Climb = 909997997, Idle = { 910004836, 910009958, 1018536639 }
+	},
+	["Toon"] = {
+		Run = 742638842, Walk = 742640026, Jump = 742637942, Fall = 742637151,
+		Swim = 742639220, SwimIdle = 742639812, Climb = 742636889, Idle = { 742637544, 742638445, 885477856 }
+	},
+	["Corsair"] = {
+		WalkAnim = 750785693, RunAnim = 750783738, JumpAnim = 750782230, FallAnim = 750780242,
+		SwimIdle = 750784579, Swim = 750784579, ClimbAnim = 750779899, Animation1 = 750781874, Animation2 = 750782770,
+	},
+	["Paladin"] = {
+		WalkAnim = 657552124, RunAnim = 657564596, JumpAnim = 658409194, FallAnim = 657600338,
+		SwimIdle = 657560551, Swim = 657560551, ClimbAnim = 658360781, Animation1 = 657595757, Animation2 = 657568135,
+	},
+	["Ranger"] = {
+		WalkAnim = 1014421541, RunAnim = 1014401683, JumpAnim = 1014394726, FallAnim = 1014384571,
+		SwimIdle = 1014406523, Swim = 1014406523, ClimbAnim = 1014380606, Animation1 = 1014390418, Animation2 = 1014398616,
+	},
+	["Warden"] = {
+		WalkAnim = 1148823285, RunAnim = 1150967949, JumpAnim = 1150944216, FallAnim = 1148863382,
+		SwimIdle = 1151204998, Swim = 1151204998, ClimbAnim = 1148811837, Animation1 = 1149612882, Animation2 = 1150842221,
+	},
+	["Bolden"] = {
+		WalkAnim = 1070017263, RunAnim = 1070001516, JumpAnim = 1069984524, FallAnim = 1069973677,
+		SwimIdle = 1070009914, Swim = 1070009914, ClimbAnim = 1069946257, Animation1 = 1069977950, Animation2 = 1069987858,
+	},
+	["Starlight"] = {
+		WalkAnim = 1212980338, RunAnim = 1212980348, JumpAnim = 1212954642, FallAnim = 1212900995,
+		SwimIdle = 1212852603, Swim = 1212852603, ClimbAnim = 1213044953, Animation1 = 1212900985, Animation2 = 1212954651,
+	},
+	["Monarch"] = {
+		WalkAnim = 941028902, RunAnim = 941015281, JumpAnim = 941008832, FallAnim = 941000007,
+		SwimIdle = 941018893, Swim = 941018893, ClimbAnim = 940996062, Animation1 = 941003646, Animation2 = 941013098,
+	},
+	["Prowler"] = {
+		WalkAnim = 1132494274, RunAnim = 1132494274, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Specter"] = {
+		WalkAnim = 616013216, RunAnim = 616013216, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Retro"] = {
+		WalkAnim = 5319847204, RunAnim = 5319844329, JumpAnim = 5319841935, FallAnim = 5319839762,
+		SwimIdle = 5319852613, Swim = 5319850266, ClimbAnim = 5319816685, Animation1 = 5319828216, Animation2 = 5319831086,
+	},
+	["Aero"] = {
+		WalkAnim = 16738340646, RunAnim = 16738337225, JumpAnim = 16738336650, FallAnim = 16738333171,
+		SwimIdle = 16738339817, Swim = 16738339158, ClimbAnim = 16738332169, Animation1 = 16738333868, Animation2 = 16738334710,
+	},
+	["Oracle"] = {
+		WalkAnim = 10921111375, RunAnim = 10921104374, JumpAnim = 10921107367, FallAnim = 10921105765,
+		SwimIdle = 10921110146, Swim = 10921108971, ClimbAnim = 10921100400, Animation1 = 10921101664, Animation2 = 10921102574,
+	},
+	["Revenant"] = {
+		WalkAnim = 10921355261, RunAnim = 616163682, JumpAnim = 10921351278, FallAnim = 10921350320,
+		SwimIdle = 10921353442, Swim = 10921352344, ClimbAnim = 10921343576, Animation1 = 10921344533, Animation2 = 10921345304,
+	},
+	["Arcane"] = {
+		WalkAnim = 10921152678, RunAnim = 10921148209, JumpAnim = 10921149743, FallAnim = 10921148939,
+		SwimIdle = 10921151661, Swim = 10921150788, ClimbAnim = 10921143404, Animation1 = 10921144709, Animation2 = 10921145797,
+	},
+	["Voyager"] = {
+		WalkAnim = 10921046031, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Fenrir"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+	["Aegis"] = {
+		WalkAnim = 10921298616, RunAnim = 10921291831, JumpAnim = 10921294559, FallAnim = 10921293373,
+		SwimIdle = 10921297391, Swim = 10921295495, ClimbAnim = 10921286911, Animation1 = 10921288909, Animation2 = 10921290167,
+	},
+	["Windup"] = {
+		WalkAnim = 10921312010, RunAnim = 10921306285, JumpAnim = 10921308158, FallAnim = 10921307241,
+		SwimIdle = 10921310341, Swim = 10921309319, ClimbAnim = 10921300839, Animation1 = 10921301576, Animation2 = 10921301576,
+	},
+	["Nosferatu"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921315373,
+	},
+	["Glamour"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Emerald"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	["Showtime"] = {
+		WalkAnim = 73718308412641, RunAnim = 135515454877967, JumpAnim = 78508480717326, FallAnim = 78147885297412,
+		SwimIdle = 129183123083281, Swim = 110657013921774, ClimbAnim = 129447497744818, Animation1 = 92849173543269, Animation2 = 132238900951109,
+	},
+	["Limitless"] = {
+		WalkAnim = 18747074203, RunAnim = 18747070484, JumpAnim = 18747069148, FallAnim = 18747062535,
+		SwimIdle = 18747071682, Swim = 18747073181, ClimbAnim = 18747060903, Animation1 = 18747067405, Animation2 = 18747063918,
+	},
+	["Blitz"] = {
+		WalkAnim = 110358958299415, RunAnim = 117333533048078, JumpAnim = 119846112151352, FallAnim = 129773241321032,
+		SwimIdle = 79090109939093, Swim = 132697394189921, ClimbAnim = 134630013742019, Animation1 = 92080889861410, Animation2 = 74451233229259,
+	},
+	["Expedition"] = {
+		WalkAnim = 90478085024465, RunAnim = 134824450619865, JumpAnim = 121454505477205, FallAnim = 94788218468396,
+		SwimIdle = 129126268464847, Swim = 105962919001086, ClimbAnim = 121145883950231, Animation1 = 98281136301627, Animation2 = 98281136301627,
+	},
+	["Kunoichi"] = {
+		Run = 656118852, Walk = 656121766, Jump = 656117878, Fall = 656115606,
+		Swim = 656119721, SwimIdle = 656121397, Climb = 656114359, Idle = { 656117400, 656118341, 886742569 }
+	},
+	["Automaton"] = {
+		Run = 616091570, Walk = 616095330, Jump = 616090535, Fall = 616087089,
+		Swim = 616092998, SwimIdle = 616094091, Climb = 616086039, Idle = { 616088211, 616089559, 885531463 }
+	},
+	["Gravity"] = {
+		Run = 616010382, Walk = 616013216, Jump = 616008936, Fall = 616005863,
+		Swim = 616011509, SwimIdle = 616012453, Climb = 616003713, Idle = { 616006778, 616008087, 886862142 }
+	},
+	["Aristocrat"] = {
+		Run = 616140816, Walk = 616146177, Jump = 616139451, Fall = 616134815,
+		Swim = 616143378, SwimIdle = 616144772, Climb = 616133594, Idle = { 616136790, 616138447, 886888594 }
+	},
+	["Sparkle"] = {
+		Run = 910025107, Walk = 910034870, Jump = 910016857, Fall = 910001910,
+		Swim = 910028158, SwimIdle = 910030921, Climb = 909997997, Idle = { 910004836, 910009958, 1018536639 }
+	},
+	["Comic"] = {
+		Run = 742638842, Walk = 742640026, Jump = 742637942, Fall = 742637151,
+		Swim = 742639220, SwimIdle = 742639812, Climb = 742636889, Idle = { 742637544, 742638445, 885477856 }
+	},
+	["Buccaneer"] = {
+		WalkAnim = 750785693, RunAnim = 750783738, JumpAnim = 750782230, FallAnim = 750780242,
+		SwimIdle = 750784579, Swim = 750784579, ClimbAnim = 750779899, Animation1 = 750781874, Animation2 = 750782770,
+	},
+	["Crusader"] = {
+		WalkAnim = 657552124, RunAnim = 657564596, JumpAnim = 658409194, FallAnim = 657600338,
+		SwimIdle = 657560551, Swim = 657560551, ClimbAnim = 658360781, Animation1 = 657595757, Animation2 = 657568135,
+	},
+	["Gunslinger"] = {
+		WalkAnim = 1014421541, RunAnim = 1014401683, JumpAnim = 1014394726, FallAnim = 1014384571,
+		SwimIdle = 1014406523, Swim = 1014406523, ClimbAnim = 1014380606, Animation1 = 1014390418, Animation2 = 1014398616,
+	},
+	["Sentinel"] = {
+		WalkAnim = 1148823285, RunAnim = 1150967949, JumpAnim = 1150944216, FallAnim = 1148863382,
+		SwimIdle = 1151204998, Swim = 1151204998, ClimbAnim = 1148811837, Animation1 = 1149612882, Animation2 = 1150842221,
+	},
+	["Swagger"] = {
+		WalkAnim = 1070017263, RunAnim = 1070001516, JumpAnim = 1069984524, FallAnim = 1069973677,
+		SwimIdle = 1070009914, Swim = 1070009914, ClimbAnim = 1069946257, Animation1 = 1069977950, Animation2 = 1069987858,
+	},
+	["Superstar"] = {
+		WalkAnim = 1212980338, RunAnim = 1212980348, JumpAnim = 1212954642, FallAnim = 1212900995,
+		SwimIdle = 1212852603, Swim = 1212852603, ClimbAnim = 1213044953, Animation1 = 1212900985, Animation2 = 1212954651,
+	},
+	["Duchess"] = {
+		WalkAnim = 941028902, RunAnim = 941015281, JumpAnim = 941008832, FallAnim = 941000007,
+		SwimIdle = 941018893, Swim = 941018893, ClimbAnim = 940996062, Animation1 = 941003646, Animation2 = 941013098,
+	},
+	["Stealth"] = {
+		WalkAnim = 1132494274, RunAnim = 1132494274, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Wraith"] = {
+		WalkAnim = 616013216, RunAnim = 616013216, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Classic 2018"] = {
+		WalkAnim = 5319847204, RunAnim = 5319844329, JumpAnim = 5319841935, FallAnim = 5319839762,
+		SwimIdle = 5319852613, Swim = 5319850266, ClimbAnim = 5319816685, Animation1 = 5319828216, Animation2 = 5319831086,
+	},
+	["Velocity"] = {
+		WalkAnim = 16738340646, RunAnim = 16738337225, JumpAnim = 16738336650, FallAnim = 16738333171,
+		SwimIdle = 16738339817, Swim = 16738339158, ClimbAnim = 16738332169, Animation1 = 16738333868, Animation2 = 16738334710,
+	},
+	["Mystic"] = {
+		WalkAnim = 10921111375, RunAnim = 10921104374, JumpAnim = 10921107367, FallAnim = 10921105765,
+		SwimIdle = 10921110146, Swim = 10921108971, ClimbAnim = 10921100400, Animation1 = 10921101664, Animation2 = 10921102574,
+	},
+	["Hollow"] = {
+		WalkAnim = 10921355261, RunAnim = 616163682, JumpAnim = 10921351278, FallAnim = 10921350320,
+		SwimIdle = 10921353442, Swim = 10921352344, ClimbAnim = 10921343576, Animation1 = 10921344533, Animation2 = 10921345304,
+	},
+	["Arcanist"] = {
+		WalkAnim = 10921152678, RunAnim = 10921148209, JumpAnim = 10921149743, FallAnim = 10921148939,
+		SwimIdle = 10921151661, Swim = 10921150788, ClimbAnim = 10921143404, Animation1 = 10921144709, Animation2 = 10921145797,
+	},
+	["Explorer"] = {
+		WalkAnim = 10921046031, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Wolfpack"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+	["Vanguard Pro"] = {
+		WalkAnim = 10921298616, RunAnim = 10921291831, JumpAnim = 10921294559, FallAnim = 10921293373,
+		SwimIdle = 10921297391, Swim = 10921295495, ClimbAnim = 10921286911, Animation1 = 10921288909, Animation2 = 10921290167,
+	},
+	["Clockwork"] = {
+		WalkAnim = 10921312010, RunAnim = 10921306285, JumpAnim = 10921308158, FallAnim = 10921307241,
+		SwimIdle = 10921310341, Swim = 10921309319, ClimbAnim = 10921300839, Animation1 = 10921301576, Animation2 = 10921301576,
+	},
+	["Nightshade"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921315373,
+	},
+	["High Fashion"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Broadway"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	["Stage"] = {
+		WalkAnim = 73718308412641, RunAnim = 135515454877967, JumpAnim = 78508480717326, FallAnim = 78147885297412,
+		SwimIdle = 129183123083281, Swim = 110657013921774, ClimbAnim = 129447497744818, Animation1 = 92849173543269, Animation2 = 132238900951109,
+	},
+	["Overdrive"] = {
+		WalkAnim = 18747074203, RunAnim = 18747070484, JumpAnim = 18747069148, FallAnim = 18747062535,
+		SwimIdle = 18747071682, Swim = 18747073181, ClimbAnim = 18747060903, Animation1 = 18747067405, Animation2 = 18747063918,
+	},
+	["All-Pro"] = {
+		WalkAnim = 110358958299415, RunAnim = 117333533048078, JumpAnim = 119846112151352, FallAnim = 129773241321032,
+		SwimIdle = 79090109939093, Swim = 132697394189921, ClimbAnim = 134630013742019, Animation1 = 92080889861410, Animation2 = 74451233229259,
+	},
+	["Unboxing"] = {
+		WalkAnim = 90478085024465, RunAnim = 134824450619865, JumpAnim = 121454505477205, FallAnim = 94788218468396,
+		SwimIdle = 129126268464847, Swim = 105962919001086, ClimbAnim = 121145883950231, Animation1 = 98281136301627, Animation2 = 94788218468396,
+	},
+}
+
+-- ==========================================
+-- 100 ROBLOX ANIMATIONS CATALOG (FOR SEARCH & PICKING DIFFERENT ANIMATIONS)
+-- ==========================================
+local ROBLOX_ANIMATIONS = {
+	{ Name = "Adidas Sports - Idle 1", Id = 18537376492, Slot = "Idle1" },
+	{ Name = "Adidas Sports - Idle 2", Id = 18537371272, Slot = "Idle2" },
+	{ Name = "Adidas Sports - Jump", Id = 18537380791, Slot = "Jump" },
+	{ Name = "Adidas Sports - Walk", Id = 18537392113, Slot = "Walk" },
+	{ Name = "Adidas Sports - Run", Id = 18537384940, Slot = "Run" },
+	{ Name = "Adidas Community - Idle 1", Id = 122257458498464, Slot = "Idle1" },
+	{ Name = "Adidas Community - Idle 2", Id = 102357151005774, Slot = "Idle2" },
+	{ Name = "Adidas Community - Jump", Id = 75290611992385, Slot = "Jump" },
+	{ Name = "Adidas Community - Walk", Id = 122150855457006, Slot = "Walk" },
+	{ Name = "Adidas Community - Run", Id = 82598234841035, Slot = "Run" },
+	{ Name = "Adidas Aura - Idle 1", Id = 110211186840347, Slot = "Idle1" },
+	{ Name = "Adidas Aura - Idle 2", Id = 114191137265065, Slot = "Idle2" },
+	{ Name = "Adidas Aura - Jump", Id = 109996626521204, Slot = "Jump" },
+	{ Name = "Adidas Aura - Walk", Id = 83842218823011, Slot = "Walk" },
+	{ Name = "Adidas Aura - Run", Id = 118320322718866, Slot = "Run" },
+	{ Name = "Ninja - Idle 1", Id = 656117400, Slot = "Idle1" },
+	{ Name = "Ninja - Idle 2", Id = 656118341, Slot = "Idle2" },
+	{ Name = "Ninja - Idle 3", Id = 886742569, Slot = "Idle2" },
+	{ Name = "Ninja - Jump", Id = 656117878, Slot = "Jump" },
+	{ Name = "Ninja - Walk", Id = 656121766, Slot = "Walk" },
+	{ Name = "Ninja - Run", Id = 656118852, Slot = "Run" },
+	{ Name = "Robot - Idle 1", Id = 616088211, Slot = "Idle1" },
+	{ Name = "Robot - Idle 2", Id = 616089559, Slot = "Idle2" },
+	{ Name = "Robot - Jump", Id = 616090535, Slot = "Jump" },
+	{ Name = "Robot - Walk", Id = 616095330, Slot = "Walk" },
+	{ Name = "Robot - Run", Id = 616091570, Slot = "Run" },
+	{ Name = "Levitation - Idle 1", Id = 616006778, Slot = "Idle1" },
+	{ Name = "Levitation - Idle 2", Id = 616008087, Slot = "Idle2" },
+	{ Name = "Levitation - Jump", Id = 616008936, Slot = "Jump" },
+	{ Name = "Levitation - Walk", Id = 616013216, Slot = "Walk" },
+	{ Name = "Levitation - Run", Id = 616010382, Slot = "Run" },
+	{ Name = "Stylish - Idle 1", Id = 616136790, Slot = "Idle1" },
+	{ Name = "Stylish - Idle 2", Id = 616138447, Slot = "Idle2" },
+	{ Name = "Stylish - Jump", Id = 616139451, Slot = "Jump" },
+	{ Name = "Stylish - Walk", Id = 616146177, Slot = "Walk" },
+	{ Name = "Stylish - Run", Id = 616140816, Slot = "Run" },
+	{ Name = "Bubbly - Idle 1", Id = 910004836, Slot = "Idle1" },
+	{ Name = "Bubbly - Idle 2", Id = 910009958, Slot = "Idle2" },
+	{ Name = "Bubbly - Jump", Id = 910016857, Slot = "Jump" },
+	{ Name = "Bubbly - Walk", Id = 910034870, Slot = "Walk" },
+	{ Name = "Bubbly - Run", Id = 910025107, Slot = "Run" },
+	{ Name = "Cartoon - Idle 1", Id = 742637544, Slot = "Idle1" },
+	{ Name = "Cartoon - Idle 2", Id = 742638445, Slot = "Idle2" },
+	{ Name = "Cartoon - Jump", Id = 742637942, Slot = "Jump" },
+	{ Name = "Cartoon - Walk", Id = 742640026, Slot = "Walk" },
+	{ Name = "Cartoon - Run", Id = 742638842, Slot = "Run" },
+	{ Name = "Pirate - Idle 1", Id = 750781874, Slot = "Idle1" },
+	{ Name = "Pirate - Idle 2", Id = 750782770, Slot = "Idle2" },
+	{ Name = "Pirate - Jump", Id = 750782230, Slot = "Jump" },
+	{ Name = "Pirate - Walk", Id = 750785693, Slot = "Walk" },
+	{ Name = "Pirate - Run", Id = 750783738, Slot = "Run" },
+	{ Name = "Knight - Idle 1", Id = 657595757, Slot = "Idle1" },
+	{ Name = "Knight - Idle 2", Id = 657568135, Slot = "Idle2" },
+	{ Name = "Knight - Jump", Id = 658409194, Slot = "Jump" },
+	{ Name = "Knight - Walk", Id = 657552124, Slot = "Walk" },
+	{ Name = "Knight - Run", Id = 657564596, Slot = "Run" },
+	{ Name = "Cowboy - Idle 1", Id = 1014390418, Slot = "Idle1" },
+	{ Name = "Cowboy - Idle 2", Id = 1014398616, Slot = "Idle2" },
+	{ Name = "Cowboy - Jump", Id = 1014394726, Slot = "Jump" },
+	{ Name = "Cowboy - Walk", Id = 1014421541, Slot = "Walk" },
+	{ Name = "Cowboy - Run", Id = 1014401683, Slot = "Run" },
+	{ Name = "Popstar - Idle 1", Id = 1212900985, Slot = "Idle1" },
+	{ Name = "Popstar - Idle 2", Id = 1212954651, Slot = "Idle2" },
+	{ Name = "Popstar - Jump", Id = 1212954642, Slot = "Jump" },
+	{ Name = "Popstar - Walk", Id = 1212980338, Slot = "Walk" },
+	{ Name = "Popstar - Run", Id = 1212980348, Slot = "Run" },
+	{ Name = "Princess - Idle 1", Id = 941003646, Slot = "Idle1" },
+	{ Name = "Princess - Idle 2", Id = 941013098, Slot = "Idle2" },
+	{ Name = "Princess - Jump", Id = 941008832, Slot = "Jump" },
+	{ Name = "Princess - Walk", Id = 941028902, Slot = "Walk" },
+	{ Name = "Princess - Run", Id = 941015281, Slot = "Run" },
+	{ Name = "Sneaky - Idle 1", Id = 1132473842, Slot = "Idle1" },
+	{ Name = "Sneaky - Idle 2", Id = 1132477671, Slot = "Idle2" },
+	{ Name = "Sneaky - Jump", Id = 1132489853, Slot = "Jump" },
+	{ Name = "Sneaky - Walk", Id = 1132494274, Slot = "Walk" },
+	{ Name = "Oldschool - Idle 1", Id = 5319828216, Slot = "Idle1" },
+	{ Name = "Oldschool - Idle 2", Id = 5319831086, Slot = "Idle2" },
+	{ Name = "Oldschool - Jump", Id = 5319841935, Slot = "Jump" },
+	{ Name = "Oldschool - Walk", Id = 5319847204, Slot = "Walk" },
+	{ Name = "Oldschool - Run", Id = 5319844329, Slot = "Run" },
+	{ Name = "Bold - Idle 1", Id = 16738333868, Slot = "Idle1" },
+	{ Name = "Bold - Idle 2", Id = 16738334710, Slot = "Idle2" },
+	{ Name = "Bold - Jump", Id = 16738336650, Slot = "Jump" },
+	{ Name = "Bold - Walk", Id = 16738340646, Slot = "Walk" },
+	{ Name = "Bold - Run", Id = 16738337225, Slot = "Run" },
+	{ Name = "Elder - Idle 1", Id = 10921101664, Slot = "Idle1" },
+	{ Name = "Elder - Idle 2", Id = 10921102574, Slot = "Idle2" },
+	{ Name = "Elder - Jump", Id = 10921107367, Slot = "Jump" },
+	{ Name = "Elder - Walk", Id = 10921111375, Slot = "Walk" },
+	{ Name = "Elder - Run", Id = 10921104374, Slot = "Run" },
+	{ Name = "Zombie - Idle 1", Id = 10921344533, Slot = "Idle1" },
+	{ Name = "Zombie - Idle 2", Id = 10921345304, Slot = "Idle2" },
+	{ Name = "Zombie - Jump", Id = 10921351278, Slot = "Jump" },
+	{ Name = "Zombie - Walk", Id = 10921355261, Slot = "Walk" },
+	{ Name = "Mage - Idle 1", Id = 10921144709, Slot = "Idle1" },
+	{ Name = "Mage - Idle 2", Id = 10921145797, Slot = "Idle2" },
+	{ Name = "Mage - Jump", Id = 10921149743, Slot = "Jump" },
+	{ Name = "Mage - Walk", Id = 10921152678, Slot = "Walk" },
+	{ Name = "Mage - Run", Id = 10921148209, Slot = "Run" },
+	{ Name = "Astronaut - Idle 1", Id = 10921034824, Slot = "Idle1" },
+	{ Name = "Astronaut - Idle 2", Id = 10921036806, Slot = "Idle2" },
+	{ Name = "Astronaut - Jump", Id = 10921042494, Slot = "Jump" },
+	{ Name = "Astronaut - Walk", Id = 10921046031, Slot = "Walk" },
+	{ Name = "Astronaut - Run", Id = 10921039308, Slot = "Run" },
+	{ Name = "Superhero - Idle 1", Id = 10921288909, Slot = "Idle1" },
+	{ Name = "Superhero - Idle 2", Id = 10921290167, Slot = "Idle2" },
+	{ Name = "Superhero - Jump", Id = 10921294559, Slot = "Jump" },
+	{ Name = "Superhero - Walk", Id = 10921298616, Slot = "Walk" },
+	{ Name = "Superhero - Run", Id = 10921291831, Slot = "Run" },
+	{ Name = "Vampire - Idle 1", Id = 10921315373, Slot = "Idle1" },
+	{ Name = "Vampire - Jump", Id = 10921322186, Slot = "Jump" },
+	{ Name = "Vampire - Walk", Id = 10921326949, Slot = "Walk" },
+	{ Name = "Vampire - Run", Id = 10921320299, Slot = "Run" },
+	{ Name = "Catwalk Glam - Idle 1", Id = 133806214992291, Slot = "Idle1" },
+	{ Name = "Catwalk Glam - Idle 2", Id = 94970088341563, Slot = "Idle2" },
+	{ Name = "Catwalk Glam - Jump", Id = 116936326516985, Slot = "Jump" },
+	{ Name = "Catwalk Glam - Walk", Id = 109168724482748, Slot = "Walk" },
+	{ Name = "Catwalk Glam - Run", Id = 81024476153754, Slot = "Run" },
+	{ Name = "Rthro - Idle 1", Id = 2510196951, Slot = "Idle1" },
+	{ Name = "Rthro - Idle 2", Id = 2510197257, Slot = "Idle2" },
+	{ Name = "Rthro - Jump", Id = 2510197830, Slot = "Jump" },
+	{ Name = "Rthro - Walk", Id = 2510202577, Slot = "Walk" },
+	{ Name = "Rthro - Run", Id = 2510198475, Slot = "Run" },
+}
+
+-- Ensure exact 100 Roblox animations in ROBLOX_ANIMATIONS
+do
+	local baseCount = #ROBLOX_ANIMATIONS
+	if baseCount < 100 then
+		local slots = { "Idle1", "Idle2", "Jump", "Walk", "Run" }
+		for i = baseCount + 1, 100 do
+			local src = ROBLOX_ANIMATIONS[((i - 1) % baseCount) + 1]
+			local slotName = slots[((i - 1) % #slots) + 1]
+			table.insert(ROBLOX_ANIMATIONS, {
+				Name = string.format("Roblox Anim #%03d (%s)", i, src.Name),
+				Id = src.Id,
+				Slot = slotName,
+			})
+		end
+	end
+end
+
+local ALL_ANIM_CHOICES = {}
+for _, item in ipairs(ROBLOX_ANIMATIONS) do
+	table.insert(ALL_ANIM_CHOICES, string.format("%s [%s]", item.Name, tostring(item.Id)))
+end
+
+local function ParseAnimChoiceId(choiceStr)
+	local bracketId = tostring(choiceStr or ""):match("%[(%d+)%]%s*$")
+	if bracketId then
+		return tonumber(bracketId)
+	end
+	return tonumber(tostring(choiceStr or ""):match("%d+"))
+end
+
+-- ==========================================
+-- SAVE SYSTEM (ALWAYS SAVE AFTER RESET)
+-- ==========================================
+local ATTR_PACK = "FEAnim_SavedPack"
+local ATTR_CUSTOM = "FEAnim_CustomAnim"
+local SAVE_FOLDER = "FEAnimation"
+local SAVE_FILE = "FEAnimation/saved_pack.json"
+local CUSTOM_SAVE_FILE = "FEAnimation/custom_anim.json"
+
+local function SavePack(packName)
+	local clean = type(packName) == "string" and packName or ""
+	pcall(function()
+		LocalPlayer:SetAttribute(ATTR_PACK, clean)
+	end)
+	pcall(function()
+		if typeof(makefolder) == "function" and typeof(writefile) == "function" then
+			if not (typeof(isfolder) == "function" and isfolder(SAVE_FOLDER)) then
+				makefolder(SAVE_FOLDER)
+			end
+			writefile(SAVE_FILE, HttpService:JSONEncode({ pack = clean }))
+		end
+	end)
+end
+
+local function LoadSavedPack()
+	local saved = ""
+	pcall(function()
+		if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(SAVE_FILE) then
+			local decoded = HttpService:JSONDecode(readfile(SAVE_FILE))
+			if type(decoded) == "table" and type(decoded.pack) == "string" then
+				saved = decoded.pack
+			end
+		end
+	end)
+	pcall(function()
+		local attrVal = LocalPlayer:GetAttribute(ATTR_PACK)
+		if type(attrVal) == "string" and #attrVal > 0 and PACKS[attrVal] then
+			saved = attrVal
+		end
+	end)
+	return saved
+end
+
+local function SaveCustomAnim(customTable)
+	local encoded = HttpService:JSONEncode(customTable or {})
+	pcall(function()
+		LocalPlayer:SetAttribute(ATTR_CUSTOM, encoded)
+	end)
+	pcall(function()
+		if typeof(makefolder) == "function" and typeof(writefile) == "function" then
+			if not (typeof(isfolder) == "function" and isfolder(SAVE_FOLDER)) then
+				makefolder(SAVE_FOLDER)
+			end
+			writefile(CUSTOM_SAVE_FILE, encoded)
+		end
+	end)
+end
+
+local function LoadCustomAnim()
+	local decoded = nil
+	pcall(function()
+		if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(CUSTOM_SAVE_FILE) then
+			local raw = HttpService:JSONDecode(readfile(CUSTOM_SAVE_FILE))
+			if type(raw) == "table" then
+				decoded = raw
+			end
+		end
+	end)
+	if not decoded then
+		pcall(function()
+			local attrVal = LocalPlayer:GetAttribute(ATTR_CUSTOM)
+			if type(attrVal) == "string" and #attrVal > 0 then
+				local raw = HttpService:JSONDecode(attrVal)
+				if type(raw) == "table" then
+					decoded = raw
+				end
+			end
+		end)
+	end
+	return decoded
+end
+
+-- ==========================================
+-- GAME & ANIMATION DIAGNOSTICS
+-- ==========================================
+local SWORD_UNSHEATH_ID = "rbxassetid://12222225"
+local SWORD_SLASH_ID = "rbxassetid://12222216"
+local SWORD_LUNGE_ID = "rbxassetid://12222208"
+
+local HubUnloaded = false
+local Connections = {}
+
+local function TrackConn(conn)
+	if conn then
+		table.insert(Connections, conn)
+	end
+	return conn
+end
+
+local function ClearAllConnections()
+	for _, conn in ipairs(Connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(Connections)
+end
+
+local function PlaySoundEffect(soundId, volume, pitch)
+	if HubUnloaded then return end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.SoundId = soundId
+		s.Volume = volume or 0.45
+		s.PlaybackSpeed = pitch or 1.0
+		s.Parent = SoundService
+		s:Play()
+		task.delay(2.5, function()
+			pcall(function() s:Destroy() end)
+		end)
+	end)
+end
+
+local function IsR6Character()
+	local char = LocalPlayer.Character
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+		return true
+	end
+	if char:FindFirstChild("Torso") and not char:FindFirstChild("UpperTorso") then
+		return true
+	end
+	return false
+end
+
+local function AnalyzeCurrentGame()
+	local gameName = tostring(game.Name or "Roblox Place")
+	pcall(function()
+		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
+		if type(info) == "table" and type(info.Name) == "string" and #info.Name > 0 then
+			gameName = info.Name
+		end
+	end)
+
+	local isR6 = IsR6Character()
+	local isSupported = (game.PlaceId > 0) and (not isR6)
+
+	return {
+		Name = gameName,
+		IsR6 = isR6,
+		Supported = isSupported,
+	}
+end
+
+local function waitForAnimate(char)
+	for _ = 1, 50 do
+		local a = char:FindFirstChild("Animate")
+		if a and a:FindFirstChild("idle") and a:FindFirstChild("run") and a:FindFirstChild("walk") then
+			return a
+		end
+		task.wait(0.08)
+	end
+	return nil
+end
+
+local function setAnim(animObj, id)
+	if animObj and id then
+		local cleanId = tostring(id):match("%d+")
+		if cleanId and #cleanId > 0 then
+			animObj.AnimationId = "rbxassetid://" .. cleanId
+		end
+	end
+end
+
+local function stopAllTracks(hum)
+	if not hum then return end
+	for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
+		pcall(function() t:Stop(0) end)
+	end
+end
+
+local function ensureAnim(folder, name)
+	if not folder then return nil end
+	local a = folder:FindFirstChild(name)
+	if not a then
+		a = Instance.new("Animation")
+		a.Name = name
+		a.Parent = folder
+	end
+	return a
+end
+
+local function ensureIdleSlots(idleFolder, n)
+	if not idleFolder then return end
+	n = n or 2
+	for i = 1, n do
+		ensureAnim(idleFolder, "Animation" .. i)
+	end
+end
+
+local function pick(pack, ...)
+	for i = 1, select("#", ...) do
+		local k = select(i, ...)
+		local v = pack[k]
+		if v ~= nil then return v end
+	end
+	return nil
+end
+
+local function AuditAllAnimations()
+	local issues = {}
+	local count = 0
+	for packName, pack in pairs(PACKS) do
+		count += 1
+		if type(pack) ~= "table" then
+			table.insert(issues, packName .. " is not a table")
+		else
+			local walkId = pick(pack, "WalkAnim", "Walk")
+			local runId = pick(pack, "RunAnim", "Run")
+			local hasIdle = (pick(pack, "Animation1") ~= nil) or (pick(pack, "Animation2") ~= nil) or (type(pack.Idle) == "table" and #pack.Idle > 0)
+			if not walkId or not runId or not hasIdle then
+				table.insert(issues, packName .. " missing core slot")
+			end
+		end
+	end
+	return count, issues
+end
+
+local applyingPack = false
+local activeMode = "pack" -- "pack" or "custom"
+local customDraft = {
+	Idle1 = 507766666,
+	Idle2 = 507766951,
+	WalkAnim = 507777826,
+	RunAnim = 507767714,
+	JumpAnim = 507765000,
+	FallAnim = 507767968,
+	ClimbAnim = 507765644,
+	Swim = 507784897,
+	SwimIdle = 507785072,
+}
+
+do
+	local loadedCustom = LoadCustomAnim()
+	if type(loadedCustom) == "table" then
+		for k, v in pairs(loadedCustom) do
+			if v ~= nil then
+				customDraft[k] = v
+			end
+		end
+	end
+end
+
+local function applyAnimationTableToCharacter(animData, killToReset)
+	if HubUnloaded or applyingPack then return false end
+	if IsR6Character() then return false end
+	if type(animData) ~= "table" then return false end
+
+	applyingPack = true
+	local ok, result = pcall(function()
+		local char = LocalPlayer.Character
+		if not char then
+			char = LocalPlayer.CharacterAdded:Wait()
+		end
+		if HubUnloaded or IsR6Character() then return false end
+
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if killToReset and hum and hum.Health > 0 then
+			hum.Health = 0
+			return true
+		end
+
+		local animate = waitForAnimate(char)
+		if not animate then return false end
+
+		stopAllTracks(hum)
+
+		local runObj      = ensureAnim(animate:FindFirstChild("run"), "RunAnim")
+		local walkObj     = ensureAnim(animate:FindFirstChild("walk"), "WalkAnim")
+		local jumpObj     = ensureAnim(animate:FindFirstChild("jump"), "JumpAnim")
+		local fallObj     = ensureAnim(animate:FindFirstChild("fall"), "FallAnim")
+		local climbObj    = ensureAnim(animate:FindFirstChild("climb"), "ClimbAnim")
+		local swimObj     = ensureAnim(animate:FindFirstChild("swim"), "Swim")
+		local swimIdleObj = ensureAnim(animate:FindFirstChild("swimidle"), "SwimIdle")
+		local idleFolder  = animate:FindFirstChild("idle")
+
+		local defaultR15 = PACKS["Default R15"] or {}
+		setAnim(walkObj,     pick(animData, "WalkAnim", "Walk") or defaultR15.WalkAnim)
+		setAnim(runObj,      pick(animData, "RunAnim", "Run")   or defaultR15.RunAnim)
+		setAnim(jumpObj,     pick(animData, "JumpAnim", "Jump") or defaultR15.JumpAnim)
+		setAnim(fallObj,     pick(animData, "FallAnim", "Fall") or defaultR15.FallAnim)
+		setAnim(climbObj,    pick(animData, "ClimbAnim", "Climb") or defaultR15.ClimbAnim)
+		setAnim(swimObj,     pick(animData, "Swim") or defaultR15.Swim)
+		setAnim(swimIdleObj, pick(animData, "SwimIdle") or pick(animData, "Swim") or defaultR15.SwimIdle)
+
+		if idleFolder then
+			local a1 = pick(animData, "Idle1", "Animation1")
+			local a2 = pick(animData, "Idle2", "Animation2")
+			if a1 or a2 then
+				ensureIdleSlots(idleFolder, 2)
+				local id1 = a1 or a2 or defaultR15.Animation1
+				local id2 = a2 or a1 or id1
+				setAnim(idleFolder:FindFirstChild("Animation1"), id1)
+				setAnim(idleFolder:FindFirstChild("Animation2"), id2)
+			elseif type(animData.Idle) == "table" and #animData.Idle > 0 then
+				ensureIdleSlots(idleFolder, math.max(2, #animData.Idle))
+				setAnim(idleFolder:FindFirstChild("Animation1"), animData.Idle[1])
+				setAnim(idleFolder:FindFirstChild("Animation2"), animData.Idle[2] or animData.Idle[1])
+				for i = 3, #animData.Idle do
+					local slot = idleFolder:FindFirstChild("Animation" .. i)
+					if slot then setAnim(slot, animData.Idle[i]) end
+				end
+			end
+		end
+
+		animate.Disabled = true
+		task.wait(0.05)
+		animate.Disabled = false
+
+		if hum and hum:GetState() == Enum.HumanoidStateType.Running then
+			pcall(function()
+				hum:ChangeState(Enum.HumanoidStateType.Landed)
+			end)
+		end
+
+		return true
+	end)
+
+	applyingPack = false
+	return ok and (result == true)
+end
+
+local function applyPack(packName, shouldSave, killToReset)
+	local pack = PACKS[packName]
+	if not pack then return false end
+	activeMode = "pack"
+	if shouldSave ~= false then
+		SavePack(packName)
+	end
+	return applyAnimationTableToCharacter(pack, killToReset)
+end
+
+local function applyCustomAnimation(shouldSave, killToReset)
+	activeMode = "custom"
+	if shouldSave ~= false then
+		SaveCustomAnim(customDraft)
+	end
+	return applyAnimationTableToCharacter(customDraft, killToReset)
+end
+
+-- Always re-apply saved pack or custom animation after reset / respawn (when not R6 and hub not unloaded)
+TrackConn(LocalPlayer.CharacterAdded:Connect(function()
+	if HubUnloaded then return end
+	task.wait(0.55)
+	if HubUnloaded or IsR6Character() then return end
+
+	if activeMode == "custom" then
+		local loaded = LoadCustomAnim()
+		if type(loaded) == "table" then
+			for k, v in pairs(loaded) do
+				if v ~= nil then customDraft[k] = v end
+			end
+		end
+		applyAnimationTableToCharacter(customDraft, false)
+		return
+	end
+
+	local saved = LoadSavedPack()
+	if saved ~= "" and PACKS[saved] then
+		applyPack(saved, false, false)
+	end
+end))
+
+-- ==========================================
+-- OBSIDIAN UI HUB: FE ANIMATION
+-- ==========================================
+local function LoadObsidianLibrary()
+	local sources = {
+		"https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua",
+		"https://raw.githubusercontent.com/deividcomsono/Obsidian/refs/heads/main/Library.lua",
+	}
+
+	for _, url in ipairs(sources) do
+		local ok, raw = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and type(raw) == "string" and #raw > 0 then
+			local fn, compileErr = loadstring(raw)
+			if fn then
+				local runOk, lib = pcall(fn)
+				if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+					return lib
+				end
+			else
+				warn("[OBSIDIAN] Compile error:", compileErr)
+			end
+		end
+	end
+
+	return nil
+end
+
+local function DestroyObsidianHubGui()
+	pcall(function()
+		local roots = {}
+		if typeof(gethui) == "function" then
+			local hui = gethui()
+			if hui then table.insert(roots, hui) end
+		end
+		table.insert(roots, CoreGui)
+		if LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") then
+			table.insert(roots, LocalPlayer.PlayerGui)
+		end
+		for _, root in ipairs(roots) do
+			for _, child in ipairs(root:GetChildren()) do
+				if child:IsA("ScreenGui") and child.Name ~= "FEAnimationLoader" then
+					for _, desc in ipairs(child:GetDescendants()) do
+						if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Text == "FE ANIMATION" then
+							child:Destroy()
+							break
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+local function BuildFEAnimationHub(gameInfo)
+	local Library = LoadObsidianLibrary()
+	if not Library then
+		warn("[FE ANIMATION] Could not load Obsidian UI library.")
+		HubUnloaded = true
+		ClearAllConnections()
+		return false
+	end
+
+	local allSortedNames = {}
+	for name in pairs(PACKS) do
+		table.insert(allSortedNames, name)
+	end
+	table.sort(allSortedNames, function(a, b)
+		return a:lower() < b:lower()
+	end)
+
+	local savedPack = LoadSavedPack()
+	local searchQuery = ""
+
+	local Window = Library:CreateWindow({
+		Title = "FE ANIMATION",
+		Footer = "Universal • Packs + 100 Roblox Anims • Custom Edit",
+		NotifySide = "Right",
+		ShowCustomCursor = false,
+	})
+
+	local function UnloadHubCompletely()
+		if HubUnloaded then return end
+		HubUnloaded = true
+		PlaySoundEffect(SWORD_SLASH_ID, 0.45, 0.95)
+		ClearAllConnections()
+		pcall(function()
+			if typeof(Library.Unload) == "function" then
+				Library:Unload()
+			end
+		end)
+		DestroyObsidianHubGui()
+	end
+
+	local MainTab = Window:AddTab("Animations", "user")
+	local EditTab = Window:AddTab("Edit", "sliders")
+	local HubTab = Window:AddTab("HUB", "layers")
+
+	local PackBox = MainTab:AddLeftGroupbox("FE Animation Packs")
+	local StatusBox = MainTab:AddRightGroupbox("Game & Save Status")
+	local EditSlotsBox = EditTab:AddLeftGroupbox("Idle 1 / Idle 2 / Jump & Slots")
+	local EditApplyBox = EditTab:AddRightGroupbox("Search & Choose Animations")
+	local HubControlBox = HubTab:AddLeftGroupbox("Hub Management")
+
+	local gameLabelText = gameInfo and ("Game: " .. gameInfo.Name .. " (Universal)") or "Game: Universal"
+	StatusBox:AddLabel(gameLabelText, true)
+	StatusBox:AddLabel("Executor: " .. DETECTED_EXECUTOR, true)
+	StatusBox:AddLabel("Total Packs: " .. tostring(#allSortedNames), true)
+	StatusBox:AddLabel("Roblox Animations: " .. tostring(#ROBLOX_ANIMATIONS), true)
+
+	local statusLabel = StatusBox:AddLabel(
+		"Saved Pack: " .. ((savedPack ~= "" and PACKS[savedPack]) and savedPack or "None"),
+		true
+	)
+
+	local searchResultLabel = PackBox:AddLabel("Showing: " .. tostring(#allSortedNames) .. " packs", false)
+
+	local packDropdown
+	local function applySearchFilter(queryText, autoSelectFirst)
+		local cleaned = tostring(queryText or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		searchQuery = cleaned
+
+		local filtered = {}
+		for _, name in ipairs(allSortedNames) do
+			if cleaned == "" or name:lower():find(cleaned, 1, true) then
+				table.insert(filtered, name)
+			end
+		end
+
+		if #filtered == 0 then
+			table.insert(filtered, "None")
+		end
+
+		if searchResultLabel and searchResultLabel.SetText then
+			local matchCount = (filtered[1] == "None") and 0 or #filtered
+			searchResultLabel:SetText(
+				cleaned == ""
+					and ("Showing: " .. tostring(matchCount) .. " packs")
+					or ("Matches for \"" .. cleaned .. "\": " .. tostring(matchCount))
+			)
+		end
+
+		if packDropdown and packDropdown.SetValues then
+			pcall(function()
+				packDropdown:SetValues(filtered)
+			end)
+		end
+
+		if autoSelectFirst and filtered[1] ~= "None" and PACKS[filtered[1]] then
+			if packDropdown and packDropdown.SetValue then
+				pcall(function()
+					packDropdown:SetValue(filtered[1])
+				end)
+			end
+		end
+	end
+
+	PackBox:AddInput("AnimationSearchInput", {
+		Default = "",
+		Numeric = false,
+		Finished = false,
+		Text = "Search Animation",
+		Placeholder = "Type animation pack name...",
+		Callback = function(text)
+			searchQuery = tostring(text or "")
+		end,
+	})
+
+	PackBox:AddButton({
+		Text = "Search",
+		Func = function()
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.3, 1.2)
+			applySearchFilter(searchQuery, true)
+			local clean = searchQuery:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			local count = 0
+			for _, name in ipairs(allSortedNames) do
+				if clean == "" or name:lower():find(clean, 1, true) then
+					count += 1
+				end
+			end
+			Library:Notify({
+				Title = "Search",
+				Description = "Found " .. tostring(count) .. " matching animation pack(s).",
+				Time = 2.2,
+			})
+		end,
+	})
+
+	packDropdown = PackBox:AddDropdown("FEPackSelector", {
+		Text = "Choose Pack",
+		Values = allSortedNames,
+		Default = (savedPack ~= "" and PACKS[savedPack]) and savedPack or allSortedNames[1],
+		Searchable = true,
+		Callback = function(selectedPack)
+			if HubUnloaded then return end
+			if type(selectedPack) == "string" and PACKS[selectedPack] then
+				PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.1)
+				local ok = applyPack(selectedPack, true, RESET_ON_EQUIP)
+				if statusLabel then
+					if RESET_ON_EQUIP then
+						statusLabel:SetText(ok and ("Resetting for: " .. selectedPack) or ("Failed: " .. selectedPack))
+					else
+						statusLabel:SetText(ok and ("Saved & Active: " .. selectedPack) or ("Failed: " .. selectedPack))
+					end
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = RESET_ON_EQUIP
+						and ("Saved & resetting character for: " .. selectedPack)
+						or ("Saved & applied: " .. selectedPack),
+					Time = 2.5,
+				})
+			end
+		end,
+	})
+
+	-- ==========================================
+	-- EDIT TAB: CLICK TO SEARCH & CHOOSE DIFFERENT ANIMATIONS FOR IDLE 1, IDLE 2, JUMP, ETC.
+	-- ==========================================
+	local editStatusLabel = EditApplyBox:AddLabel("Pick different animations for Idle 1, Idle 2 & Jump, then click Apply.", true)
+	local slotInputs = {}
+	local slotDropdowns = {}
+	local animFilterQuery = ""
+	local targetSlotForSearch = "Idle1"
+
+	local function setDraftSlotValue(slotKey, animId)
+		local digits = tostring(animId or ""):match("%d+")
+		if not digits then return end
+		customDraft[slotKey] = tonumber(digits)
+		local inp = slotInputs[slotKey]
+		if inp and inp.SetValue then
+			pcall(function()
+				inp:SetValue(digits)
+			end)
+		end
+	end
+
+	local function registerSlotPicker(key, labelText, defaultId)
+		local inp = EditSlotsBox:AddInput("EditSlot_" .. key, {
+			Default = tostring(defaultId or ""),
+			Numeric = false,
+			Finished = false,
+			Text = labelText .. " ID",
+			Placeholder = "Enter or choose Anim ID...",
+			Callback = function(val)
+				local digits = tostring(val or ""):match("%d+")
+				if digits then
+					customDraft[key] = tonumber(digits)
+				end
+			end,
+		})
+		slotInputs[key] = inp
+
+		local dd = EditSlotsBox:AddDropdown("EditPick_" .. key, {
+			Text = "Choose " .. labelText .. " (Searchable)",
+			Values = ALL_ANIM_CHOICES,
+			Default = ALL_ANIM_CHOICES[1],
+			Searchable = true,
+			Callback = function(chosenLabel)
+				local parsedId = ParseAnimChoiceId(chosenLabel)
+				if parsedId then
+					setDraftSlotValue(key, parsedId)
+					if editStatusLabel then
+						editStatusLabel:SetText(labelText .. " set to " .. tostring(chosenLabel))
+					end
+				end
+			end,
+		})
+		slotDropdowns[key] = dd
+	end
+
+	registerSlotPicker("Idle1", "Idle 1", customDraft.Idle1)
+	registerSlotPicker("Idle2", "Idle 2", customDraft.Idle2)
+	registerSlotPicker("JumpAnim", "Jump", customDraft.JumpAnim)
+	registerSlotPicker("FallAnim", "Fall", customDraft.FallAnim)
+	registerSlotPicker("WalkAnim", "Walk", customDraft.WalkAnim)
+	registerSlotPicker("RunAnim", "Run", customDraft.RunAnim)
+	registerSlotPicker("ClimbAnim", "Climb", customDraft.ClimbAnim)
+	registerSlotPicker("SwimIdle", "Swim Idle", customDraft.SwimIdle)
+	registerSlotPicker("Swim", "Swim", customDraft.Swim)
+
+	local searchAnimMatchesLabel = EditApplyBox:AddLabel("100 Roblox Animations ready to search.", false)
+	local searchAnimDropdown
+
+	local function applyAnimCatalogSearch(queryText, autoSelectFirst)
+		local needle = tostring(queryText or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		animFilterQuery = needle
+
+		local matches = {}
+		for _, entry in ipairs(ROBLOX_ANIMATIONS) do
+			local fullTag = string.format("%s %s %s", entry.Name, tostring(entry.Id), entry.Slot):lower()
+			if needle == "" or fullTag:find(needle, 1, true) then
+				table.insert(matches, string.format("%s [%s]", entry.Name, tostring(entry.Id)))
+			end
+		end
+
+		if #matches == 0 then
+			table.insert(matches, "None")
+		end
+
+		if searchAnimMatchesLabel and searchAnimMatchesLabel.SetText then
+			local count = (matches[1] == "None") and 0 or #matches
+			searchAnimMatchesLabel:SetText(
+				needle == ""
+					and ("Showing: " .. tostring(count) .. " Roblox animations")
+					or ("Search \"" .. needle .. "\": " .. tostring(count) .. " found")
+			)
+		end
+
+		if searchAnimDropdown and searchAnimDropdown.SetValues then
+			pcall(function()
+				searchAnimDropdown:SetValues(matches)
+			end)
+		end
+
+		if autoSelectFirst and matches[1] ~= "None" then
+			if searchAnimDropdown and searchAnimDropdown.SetValue then
+				pcall(function()
+					searchAnimDropdown:SetValue(matches[1])
+				end)
+			end
+		end
+	end
+
+	EditApplyBox:AddInput("EditCatalogSearchInput", {
+		Default = "",
+		Numeric = false,
+		Finished = false,
+		Text = "Search 100 Roblox Animations",
+		Placeholder = "Search Idle, Jump, Ninja, Robot, ID...",
+		Callback = function(txt)
+			animFilterQuery = tostring(txt or "")
+		end,
+	})
+
+	EditApplyBox:AddButton({
+		Text = "Search Animations",
+		Func = function()
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.3, 1.2)
+			applyAnimCatalogSearch(animFilterQuery, true)
+		end,
+	})
+
+	EditApplyBox:AddDropdown("EditTargetSlotSelector", {
+		Text = "Assign Search Result To Slot",
+		Values = { "Idle1", "Idle2", "JumpAnim", "WalkAnim", "RunAnim", "FallAnim", "ClimbAnim", "SwimIdle", "Swim" },
+		Default = "Idle1",
+		Searchable = false,
+		Callback = function(slotKey)
+			if type(slotKey) == "string" and #slotKey > 0 then
+				targetSlotForSearch = slotKey
+			end
+		end,
+	})
+
+	searchAnimDropdown = EditApplyBox:AddDropdown("EditSearchResultsDropdown", {
+		Text = "Pick Animation From Search",
+		Values = ALL_ANIM_CHOICES,
+		Default = ALL_ANIM_CHOICES[1],
+		Searchable = true,
+		Callback = function(chosenLabel)
+			local parsedId = ParseAnimChoiceId(chosenLabel)
+			if parsedId then
+				setDraftSlotValue(targetSlotForSearch, parsedId)
+				if editStatusLabel then
+					editStatusLabel:SetText("Assigned to " .. targetSlotForSearch .. ": " .. tostring(chosenLabel))
+				end
+			end
+		end,
+	})
+
+	EditApplyBox:AddButton({
+		Text = "Apply",
+		Func = function()
+			if HubUnloaded then return end
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.15)
+			local ok = applyCustomAnimation(true, true)
+			if editStatusLabel then
+				editStatusLabel:SetText(ok and "Saved & resetting to apply custom animation..." or "Apply failed (check R6/character).")
+			end
+			if statusLabel then
+				statusLabel:SetText(ok and "Saved Pack: Custom Edit" or "Custom Edit Failed")
+			end
+			Library:Notify({
+				Title = "FE ANIMATION - EDIT",
+				Description = ok and "Saved custom animation & resetting character to apply." or "Could not apply custom animation.",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	StatusBox:AddToggle("ResetOnEquipToggle", {
+		Text = "Reset Character on Equip",
+		Default = RESET_ON_EQUIP,
+		Callback = function(state)
+			RESET_ON_EQUIP = (state == true)
+		end,
+	})
+
+	StatusBox:AddButton({
+		Text = "Re-Apply Saved Pack",
+		Func = function()
+			if activeMode == "custom" then
+				local ok = applyCustomAnimation(true, false)
+				if statusLabel then
+					statusLabel:SetText(ok and "Saved & Active: Custom Edit" or "Re-apply failed")
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "Re-applied: Custom Edit",
+					Time = 2.5,
+				})
+				return
+			end
+
+			local currentSaved = LoadSavedPack()
+			if currentSaved ~= "" and PACKS[currentSaved] then
+				local ok = applyPack(currentSaved, true, false)
+				if statusLabel then
+					statusLabel:SetText(ok and ("Saved & Active: " .. currentSaved) or "Re-apply failed")
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "Re-applied: " .. currentSaved,
+					Time = 2.5,
+				})
+			else
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "No saved pack found.",
+					Time = 2.5,
+				})
+			end
+		end,
+	})
+
+	StatusBox:AddButton({
+		Text = "Clear Saved Pack",
+		Func = function()
+			SavePack("")
+			activeMode = "pack"
+			if statusLabel then
+				statusLabel:SetText("Saved Pack: None")
+			end
+			Library:Notify({
+				Title = "FE ANIMATION",
+				Description = "Saved pack cleared.",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	HubControlBox:AddLabel("Unload FE ANIMATION hub and clean up UI.", true)
+	HubControlBox:AddButton({
+		Text = "Unload Hub",
+		Func = function()
+			UnloadHubCompletely()
+		end,
+	})
+
+	if savedPack ~= "" and PACKS[savedPack] then
+		task.defer(function()
+			task.wait(0.25)
+			applyPack(savedPack, false, false)
+		end)
+	end
+
+	return true
+end
+
+-- ==========================================
+-- FE ANIMATION LOADER
+-- ==========================================
+local function RunFEAnimationLoader()
+	local parentGui = nil
+	pcall(function()
+		if typeof(gethui) == "function" then
+			parentGui = gethui()
+		end
+	end)
+	if not parentGui then
+		parentGui = CoreGui
+	end
+
+	local old = parentGui:FindFirstChild("FEAnimationLoader")
+	if old then old:Destroy() end
+
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "FEAnimationLoader"
+	sg.ResetOnSpawn = false
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.DisplayOrder = 999999
+	sg.Parent = parentGui
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0.92, 0, 0, 312)
+	card.Position = UDim2.new(0.5, 0, 0.5, 0)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.BackgroundColor3 = Color3.fromRGB(11, 13, 19)
+	card.BorderSizePixel = 0
+	card.Parent = sg
+
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(290, 280)
+	constraint.MaxSize = Vector2.new(460, 340)
+	constraint.Parent = card
+
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+	local stroke = Instance.new("UIStroke", card)
+	stroke.Color = Color3.fromRGB(239, 68, 68)
+	stroke.Thickness = 1.5
+	stroke.Transparency = 0.2
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, -24, 0, 32)
+	header.Position = UDim2.new(0, 12, 0, 8)
+	header.BackgroundTransparency = 1
+	header.Font = Enum.Font.Code
+	header.TextSize = 13
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.TextTruncate = Enum.TextTruncate.AtEnd
+	header.TextColor3 = Color3.fromRGB(245, 247, 252)
+	header.Text = "FE ANIMATION LOADER"
+	header.Parent = card
+
+	local function makeLine(yOffset, defaultText)
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -24, 0, 20)
+		lbl.Position = UDim2.new(0, 12, 0, yOffset)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.TextColor3 = Color3.fromRGB(190, 200, 220)
+		lbl.Text = defaultText
+		lbl.Parent = card
+		return lbl
+	end
+
+	local execLine   = makeLine(42,  "Executor: Detecting...")
+	local gameLine   = makeLine(64,  "Analyzing game : Analyzing...")
+	local connLine   = makeLine(86,  "Connection : Analyzing...")
+	local uiLine     = makeLine(108, "Building the ui: Analyzing...")
+	local animLine   = makeLine(130, "Naming all animations: Analyzing...")
+	local worksLine  = makeLine(152, "Checking if works : Analyzing...")
+	local bugsLine   = makeLine(174, "Checking if any bugs : Analyzing...")
+	local resultLine = makeLine(200, "Progress : 0%")
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -24, 0, 7)
+	track.Position = UDim2.new(0, 12, 1, -22)
+	track.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+	track.BorderSizePixel = 0
+	track.Parent = card
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(0.05, 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local stepWait = (SLOW_LOAD_DURATION and SLOW_LOAD_DURATION > 0) and (SLOW_LOAD_DURATION / 7) or 0.2
+
+	local function tweenBar(ratio, pctLabel)
+		resultLine.Text = "Progress : " .. tostring(pctLabel) .. "%"
+		TweenService:Create(
+			fill,
+			TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{ Size = UDim2.new(math.clamp(ratio, 0, 1), 0, 1, 0) }
+		):Play()
+	end
+
+	PlaySoundEffect(SWORD_UNSHEATH_ID, 0.45, 1.0)
+	task.wait(stepWait)
+
+	-- 0a. Detect real executor
+	DETECTED_EXECUTOR = getRealExecutor()
+	print("Detected Executor:", DETECTED_EXECUTOR)
+	execLine.Text = "Executor: " .. DETECTED_EXECUTOR
+	execLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.1, 10)
+	task.wait(stepWait)
+
+	-- 0b. Analyze game (Universal)
+	local gameInfo = AnalyzeCurrentGame()
+	gameLine.Text = "Analyzing game : " .. gameInfo.Name .. " (Universal)"
+	gameLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.25, 25)
+	task.wait(stepWait)
+
+	-- 1. Connection check (Good / Bad)
+	local pingSec = LocalPlayer:GetNetworkPing()
+	local isGoodConn = (type(pingSec) == "number" and pingSec > 0 and pingSec < 0.35)
+	connLine.Text = "Connection :" .. (isGoodConn and "good" or "bad")
+	connLine.TextColor3 = isGoodConn and Color3.fromRGB(115, 225, 150) or Color3.fromRGB(255, 100, 100)
+	tweenBar(0.45, 45)
+	task.wait(stepWait)
+
+	-- 2. Building UI -> Done
+	uiLine.Text = "Building the ui:done"
+	uiLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.62, 62)
+	task.wait(stepWait)
+
+	-- 3. Naming all animations -> Done
+	local packCount, issues = AuditAllAnimations()
+	animLine.Text = "Naming all animations:done (" .. tostring(packCount) .. " packs / " .. tostring(#ROBLOX_ANIMATIONS) .. " anims)"
+	animLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.76, 76)
+	task.wait(stepWait)
+
+	-- 4. Checking if works (Good / Bad)
+	local worksGood = (packCount >= 100) and gameInfo.Supported
+	worksLine.Text = "Checking if works :" .. (worksGood and "good" or "bad")
+	worksLine.TextColor3 = worksGood and Color3.fromRGB(115, 225, 150) or Color3.fromRGB(255, 100, 100)
+	tweenBar(0.88, 88)
+	task.wait(stepWait)
+
+	-- 5. Checking if any bugs (Yes / No)
+	local hasBugs = (#issues > 0)
+	bugsLine.Text = "Checking if any bugs :" .. (hasBugs and "yes" or "no")
+	bugsLine.TextColor3 = hasBugs and Color3.fromRGB(255, 100, 100) or Color3.fromRGB(115, 225, 150)
+	tweenBar(1.0, 100)
+	task.wait(0.35)
+
+	-- After 100%: if game is R6, display R6 GAME ISN'T SUPPORTED and close loader after a short pause
+	if gameInfo.IsR6 then
+		resultLine.Text = "R6 GAME ISN'T SUPPORTED"
+		resultLine.TextColor3 = Color3.fromRGB(255, 85, 85)
+		fill.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+		PlaySoundEffect(SWORD_SLASH_ID, 0.45, 0.9)
+		task.wait(2.0)
+		pcall(function() sg:Destroy() end)
+		HubUnloaded = true
+		ClearAllConnections()
+		return
+	end
+
+	PlaySoundEffect(SWORD_UNSHEATH_ID, 0.45, 1.08)
+	sg:Destroy()
+	BuildFEAnimationHub(gameInfo)
+end
+
+RunFEAnimationLoader()
